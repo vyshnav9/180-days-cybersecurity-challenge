@@ -1,0 +1,403 @@
+# Day 52 — Windows Event Collection, Parsing and Normalization
+
+## 🎯 Objective
+
+Learn how to collect Windows Event Logs, extract useful information, and normalize different event records into a consistent structure.
+
+Today we will practise:
+
+- Collecting Windows Security and System logs
+- Filtering events by Event ID
+- Parsing event XML
+- Extracting important event fields
+- Normalizing events into a common format
+- Preparing Windows logs for SIEM analysis
+
+## 📚 1. What Is Windows Event Collection?
+
+Windows records system and security activities in Event Logs.
+
+These logs help SOC analysts investigate:
+
+- User logins and failed login attempts
+- Account creation and modification
+- Process and service activity
+- System errors
+- Security-related changes
+- Suspicious endpoint behavior
+
+Windows Event Viewer organizes logs into different channels.
+
+| Log channel | Purpose |
+|---|---|
+| Application | Application-related events |
+| Security | Authentication and security activity |
+| System | Windows services, drivers and system events |
+| Setup | Windows installation and setup events |
+| Forwarded Events | Events received from other computers |
+
+## 🧠 2. What Are Parsing and Normalization?
+
+**Event collection:** Gathering logs from Windows systems.
+
+**Parsing:** Extracting useful fields from raw event records.
+
+**Normalization:** Converting different event formats into a consistent structure so that analysts and SIEM tools can search and compare them.
+
+Example:
+
+Raw Windows event data might contain:
+
+```text
+Event ID: 4625
+Computer: DESKTOP-LAB
+Account Name: testuser
+Logon Type: 2
+```
+
+After normalization:
+
+```text
+timestamp: 2026-11-29T10:30:00
+host: DESKTOP-LAB
+event_id: 4625
+username: testuser
+event_category: authentication
+action: logon_failure
+```
+
+The timestamp and values above are illustrative, not actual lab findings.
+
+## 🛠️ 3. Lab Prerequisites
+
+Use your Windows machine.
+
+Open PowerShell. Administrator privileges may be required to access some Security events.
+
+Check available event logs:
+
+```powershell
+Get-WinEvent -ListLog *
+```
+
+Check whether the Security log is available:
+
+```powershell
+Get-WinEvent -ListLog Security
+```
+
+Check the System log:
+
+```powershell
+Get-WinEvent -ListLog System
+```
+
+## 🔎 4. Collect Windows Event Logs
+
+### A. Collect Security Events
+
+Retrieve the latest 20 Security events:
+
+```powershell
+Get-WinEvent -LogName Security -MaxEvents 20 |
+Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+Format-List
+```
+
+### B. Collect System Events
+
+```powershell
+Get-WinEvent -LogName System -MaxEvents 20 |
+Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+Format-List
+```
+
+### C. Collect Application Events
+
+```powershell
+Get-WinEvent -LogName Application -MaxEvents 20 |
+Select-Object TimeCreated, Id, ProviderName, LevelDisplayName, Message |
+Format-List
+```
+
+Observe how different log channels contain different types of information.
+
+## 🎯 5. Filter Events Using Event IDs
+
+SOC analysts often search for specific Event IDs instead of reading every log.
+
+Some useful Windows Security Event IDs:
+
+| Event ID | Description |
+|---|---|
+| 4624 | Successful logon |
+| 4625 | Failed logon |
+| 4634 | Account logged off |
+| 4648 | Logon attempted using explicit credentials |
+| 4672 | Special privileges assigned to a new logon |
+| 4720 | User account created |
+| 4722 | User account enabled |
+| 4726 | User account deleted |
+| 4732 | Member added to a security-enabled local group |
+
+Example: Search for failed logon events.
+
+```powershell
+Get-WinEvent -FilterHashtable @{
+    LogName = 'Security'
+    Id      = 4625
+} -MaxEvents 20 |
+Select-Object TimeCreated, Id, Message |
+Format-List
+```
+
+If no events appear, it does not necessarily mean no failed logons occurred. Check the audit policy, log permissions, retention and available records.
+
+## 🧰 6. Parse Windows Event XML
+
+Windows events contain structured XML data.
+
+Let's extract fields from Security Event ID 4625.
+
+```powershell
+Get-WinEvent -FilterHashtable @{
+    LogName = 'Security'
+    Id      = 4625
+} -MaxEvents 10 | ForEach-Object {
+
+    $event = $_
+    [xml]$xml = $event.ToXml()
+
+    $data = @{}
+
+    foreach ($item in $xml.Event.EventData.Data) {
+        $data[[string]$item.Name] = [string]$item.'#text'
+    }
+
+    [pscustomobject]@{
+        TimeCreated = $event.TimeCreated
+        EventID     = $event.Id
+        Computer    = $event.MachineName
+        TargetUser  = $data['TargetUserName']
+        TargetDomain = $data['TargetDomainName']
+        LogonType   = $data['LogonType']
+        IpAddress   = $data['IpAddress']
+        Status      = $data['Status']
+        SubStatus   = $data['SubStatus']
+    }
+
+} | Format-Table -AutoSize
+```
+
+### Important fields
+
+| Field | Meaning |
+|---|---|
+| TimeCreated | Time the event was recorded |
+| EventID | Windows event identifier |
+| Computer | Host that generated the event |
+| TargetUserName | Account involved in the event |
+| TargetDomainName | Account's domain |
+| LogonType | Type of logon attempted |
+| IpAddress | Source IP, when supplied |
+| Status | Failure status code |
+| SubStatus | Additional failure information |
+
+Some fields may be blank depending on the event and available data.
+
+## 🔄 7. Normalize Windows Events
+
+Different Windows events use different field names.
+
+For example:
+
+- One event may use `TargetUserName`.
+- Another may use `SubjectUserName`.
+- A process event may use `Image`.
+- A network event may use `DestinationIp`.
+
+Normalization maps these different names into common fields.
+
+Example normalized structure:
+
+| Normalized field | Possible source |
+|---|---|
+| timestamp | TimeCreated |
+| host | Computer / MachineName |
+| event_id | Event ID |
+| username | TargetUserName / SubjectUserName |
+| source_ip | IpAddress / SourceIp |
+| process | Image |
+| event_category | Authentication / Process / Network |
+| action | Logon success / Logon failure / Process creation |
+
+**Why is this useful?**
+
+A SOC analyst can investigate different log sources using consistent field names instead of learning a completely different structure for every event.
+
+## 🧪 8. Build a Simple Windows Event Normalizer
+
+The following script collects recent failed logon events and maps their fields into a common format.
+
+```powershell
+$events = Get-WinEvent -FilterHashtable @{
+    LogName = 'Security'
+    Id      = 4625
+} -MaxEvents 20
+
+$normalizedEvents = foreach ($event in $events) {
+
+    [xml]$xml = $event.ToXml()
+    $data = @{}
+
+    foreach ($item in $xml.Event.EventData.Data) {
+        $data[[string]$item.Name] = [string]$item.'#text'
+    }
+
+    [pscustomobject]@{
+        timestamp      = $event.TimeCreated.ToUniversalTime().ToString('o')
+        host            = $event.MachineName
+        event_id        = $event.Id
+        event_category  = 'authentication'
+        action          = 'logon_failure'
+        username        = $data['TargetUserName']
+        source_ip       = $data['IpAddress']
+        logon_type      = $data['LogonType']
+        status          = $data['Status']
+    }
+}
+
+$normalizedEvents | Format-Table -AutoSize
+```
+
+This is a simple lab normalizer for Event ID 4625, not a complete production SIEM parser.
+
+## 💾 9. Export Normalized Events to CSV
+
+Export the results for further analysis.
+
+```powershell
+$normalizedEvents |
+Export-Csv -Path "$env:USERPROFILE\Desktop\Day52-Normalized-Events.csv" -NoTypeInformation
+```
+
+Check the exported file:
+
+```powershell
+Test-Path "$env:USERPROFILE\Desktop\Day52-Normalized-Events.csv"
+```
+
+Expected result if the export succeeds:
+
+```text
+True
+```
+
+The CSV contains the events returned by your machine. It may contain zero records if no matching events were available.
+
+## 🚩 10. SOC Analyst Investigation
+
+Imagine a workstation generates several failed logon events.
+
+A SOC analyst should investigate:
+
+1. Which username was targeted?
+2. Which computer generated the event?
+3. What was the source IP address, if available?
+4. What type of logon was attempted?
+5. Were there multiple failures in a short period?
+6. Was there a successful logon after the failures?
+7. Is the activity expected for this user and workstation?
+
+Correlate relevant Event IDs 4625 and 4624 to build an authentication timeline.
+
+Do not classify an event as malicious based on a single failed login.
+
+## 📋 11. Record Your Lab Findings
+
+Fill in the table using your actual results.
+
+| Investigation item | Actual observation |
+|---|---|
+| Security log available | Yes / No |
+| System log available | Yes / No |
+| Application log available | Yes / No |
+| Event ID 4625 found | Yes / No |
+| XML parsing successful | Yes / No |
+| Normalized fields extracted | Yes / No |
+| CSV export successful | Yes / No |
+| Number of records exported | Actual count |
+| Issues encountered | Actual observations |
+
+If there are no matching events, document that result rather than creating fictional findings.
+
+## 📸 12. GitHub Evidence
+
+Recommended folder structure:
+
+```text
+180-days-cybersecurity-challenge/
+└── Day-52/
+    ├── README.md
+    └── screenshots/
+        ├── windows-event-collection.png
+        ├── security-event-filter.png
+        ├── xml-parsing-output.png
+        ├── normalized-events.png
+        └── csv-export.png
+```
+
+Capture genuine screenshots of:
+
+- Windows Event Log collection
+- Event ID filtering
+- XML parsing output
+- Normalized event fields
+- CSV export verification
+
+Redact usernames, IP addresses and other sensitive information before uploading.
+
+## 💼 13. SOC Interview Questions
+
+**Q1. What is Windows Event Collection?**
+
+It is the process of gathering event records from Windows systems for monitoring and investigation.
+
+**Q2. What is log parsing?**
+
+Parsing extracts useful information from raw log records into readable fields.
+
+**Q3. What is log normalization?**
+
+Normalization converts different log formats and field names into a consistent structure.
+
+**Q4. What is Windows Event ID 4625?**
+
+It represents a failed logon attempt.
+
+**Q5. Why is normalization important in a SIEM?**
+
+It helps analysts search, correlate and investigate events from different log sources using consistent fields.
+
+**Q6. What is the difference between Event Viewer and a SIEM?**
+
+Event Viewer is a Windows tool for viewing and managing event logs. A SIEM collects and analyzes security data from multiple sources to support monitoring, correlation and alerting.
+
+## ✅ 14. Completion Checklist
+
+- [ ] Collected Windows Security logs.
+- [ ] Collected System and Application logs.
+- [ ] Filtered events using Event IDs.
+- [ ] Investigated Event ID 4625.
+- [ ] Parsed Windows Event XML.
+- [ ] Extracted important event fields.
+- [ ] Normalized the event structure.
+- [ ] Exported normalized data to CSV.
+- [ ] Recorded actual lab findings.
+- [ ] Saved genuine screenshots to GitHub.
+
+## 🚀 Key Takeaway
+
+Today I learned how to collect Windows Event Logs, filter specific Event IDs, parse XML records, and normalize event data into a consistent structure. These skills are essential for SIEM monitoring, SOC investigations and security event correlation.
+
+**Next:** Day 53 — Introduction to Sigma Rules and Detection Engineering.
