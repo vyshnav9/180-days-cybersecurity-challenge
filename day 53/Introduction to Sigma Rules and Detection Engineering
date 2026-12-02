@@ -1,0 +1,450 @@
+# Day 53 — Introduction to Sigma Rules and Detection Engineering
+
+## 🎯 Objective
+
+Understand Sigma rules and learn how to create simple detection rules for suspicious Windows activity.
+
+By the end of this lab, you will understand:
+
+- What Sigma is and why SOC analysts use it
+- The structure of a Sigma detection rule
+- How to write a basic Sigma rule
+- How to detect suspicious process creation
+- How to identify suspicious PowerShell execution
+- How to test and improve detection logic
+- How detection engineering reduces false positives
+
+## 📚 1. What Is Sigma?
+
+**Sigma is an open, generic rule format used to describe security detections in log data.**
+
+It allows security analysts to write detection rules in a platform-independent YAML format.
+
+These rules can be converted into queries for different SIEM platforms using tools such as `sigma-cli` and pySigma backends.
+
+For example, a detection written in Sigma can be converted into a query format supported by a SIEM such as Splunk or Elastic.
+
+### Why do SOC analysts use Sigma?
+
+- Reusable detection logic
+- Platform-independent rule format
+- Easier sharing of detection rules
+- Consistent detection documentation
+- Faster development of security monitoring
+
+## 🧠 2. What Is Detection Engineering?
+
+Detection Engineering is the process of designing, developing, testing, and improving security detections.
+
+A detection engineer creates rules that help identify suspicious or malicious activity in system and network logs.
+
+### Detection engineering workflow
+
+1. Understand a threat or suspicious behavior.
+2. Identify the relevant log source.
+3. Select useful event fields.
+4. Write detection logic.
+5. Test the rule using sample or real logs.
+6. Review false positives and false negatives.
+7. Improve the rule.
+8. Deploy and monitor it.
+
+**Example:** Detecting suspicious PowerShell execution using Windows process creation logs.
+
+## 📝 3. Understand the Structure of a Sigma Rule
+
+Sigma rules are written in YAML.
+
+A typical Sigma rule contains:
+
+| Field         | Purpose                                 |
+| ------------- | --------------------------------------- |
+| `title`       | Name of the detection                   |
+| `id`          | Unique rule identifier                  |
+| `status`      | Rule development status                 |
+| `description` | Explanation of the detection            |
+| `logsource`   | Source of the log data                  |
+| `detection`   | Detection conditions                    |
+| `level`       | Severity level                          |
+| `tags`        | Related threat techniques or categories |
+
+### Basic Sigma rule structure
+
+```yaml
+title: Suspicious Process Detection
+id: 12345678-1234-1234-1234-123456789001
+status: experimental
+description: Detects a selected suspicious process name
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        Image|endswith: '\suspicious.exe'
+    condition: selection
+level: medium
+```
+
+**Note:** This is an illustrative rule. The filename is a lab example, not proof of malware.
+
+## 🔍 4. Understand the Detection Section
+
+The `detection` section contains the actual detection logic.
+
+Example:
+
+```yaml
+detection:
+    selection:
+        Image|endswith: '\suspicious.exe'
+    condition: selection
+```
+
+Explanation:
+
+- `selection` defines the fields and values to match.
+- `Image` represents the process image path.
+- `endswith` checks whether the value ends with the specified text.
+- `condition` determines when the rule matches.
+
+### Common Sigma modifiers
+
+| Modifier     | Meaning                             |
+| ------------ | ----------------------------------- |
+| `contains`   | Matches text contained in a field   |
+| `startswith` | Matches text at the beginning       |
+| `endswith`   | Matches text at the end             |
+| `all`        | Requires all listed values to match |
+| `re`         | Uses regular-expression matching    |
+
+## 🛠️ 5. Lab Setup
+
+You need:
+
+- Windows 10 or Windows 11
+- PowerShell
+- A text editor such as VS Code or Notepad
+- Python installed
+- Optional: Sigma CLI for rule conversion
+
+Create a project directory:
+
+```powershell
+mkdir C:\Sigma-Lab
+Cd :\Sigma-Lab
+mkdir rules
+```
+
+Create a file named:
+
+```text
+day53_process_creation.yml
+```
+
+You can use Notepad:
+
+```powershell
+notepad .\rules\day53_process_creation.yml
+```
+
+## 🧪 6. Create Your First Sigma Rule
+
+Create a rule to detect the execution of PowerShell with an encoded-command argument.
+
+Paste this YAML into the file:
+
+```yaml
+title: PowerShell Encoded Command Execution
+id: 12345678-1234-1234-1234-123456789002
+status: experimental
+description: Detects PowerShell processes using an encoded command argument
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        Image|endswith:
+            - '\powershell.exe'
+            - '\pwsh.exe'
+        CommandLine|contains:
+            - '-enc'
+            - '-encodedcommand'
+    condition: selection
+falsepositives:
+    - Authorized administrative scripts
+level: medium
+tags:
+    - attack.execution
+    - attack.t1059.001
+```
+
+### What does this rule detect?
+
+It looks for process-creation events where:
+
+- The executable is PowerShell or PowerShell 7 (`pwsh.exe`).
+- The command line contains an encoded-command argument.
+
+**Important:** Encoded PowerShell commands are not automatically malicious. Administrators and legitimate applications may use them. Investigate the command, parent process, user, and context.
+
+## 🔎 7. Understand the MITRE ATT&CK Mapping
+
+Sigma rules can include MITRE ATT&CK tags.
+
+| Technique | Meaning                           |
+| --------- | --------------------------------- |
+| T1059     | Command and Scripting Interpreter |
+| T1059.001 | PowerShell                        |
+
+MITRE ATT&CK helps SOC analysts describe attacker behavior using a common framework.
+
+The tag in our rule connects the detection to PowerShell execution.
+
+## 🧰 8. Install Sigma CLI (Optional)
+
+Sigma CLI can convert Sigma rules into queries supported by different platforms.
+
+First, check Python:
+
+```powershell
+python --version
+```
+
+Install Sigma CLI:
+
+```powershell
+python -m pip install sigma-cli
+```
+
+Check the installation:
+
+```powershell
+sigma --version
+```
+
+If the command is not recognized, check your Python Scripts directory and PATH configuration.
+
+### Validate your rule
+
+```powershell
+sigma --versionImportant
+```
+
+A successful validation checks the rule's structure and syntax. It does not prove that the rule detects malicious activity correctly.
+
+## 🔄 9. Convert the Sigma Rule into a SIEM Query
+
+Sigma CLI supports backend-specific conversion.
+
+First, inspect available backends:
+
+```powershell
+sigma plugin list
+```
+
+For example, if the Splunk backend is installed and available:
+
+```powershell
+sigma convert -t splunk .\rules\day53_process_creation.yml
+```
+
+The output is a Splunk-compatible query representation.
+
+Backend availability and command options can vary with the installed Sigma CLI plugins. If conversion fails, inspect the available plugins and install the appropriate backend rather than assuming it is already installed.
+
+## 🧪 10. Test the Detection Logic with Windows Logs
+
+A Sigma rule is useful only when the relevant log data is available.
+
+For this rule, Windows process-creation events must contain the executable path and command line.
+
+### Step 1: Check Security Event 4688
+
+Open PowerShell as Administrator:
+
+```powershell
+Get-WinEvent -FilterHashtable @{
+    LogName = 'Security'
+    Id = 4688
+} -MaxEvents 10 |
+Select-Object TimeCreated, Id, Message |
+Format-List
+```
+
+Event ID 4688 records process creation.
+
+**Important:** Command-line information may not be present unless the relevant Windows audit policy is enabled.
+
+### Step 2: Check Sysmon Event ID 1
+
+If Sysmon is installed and its event channel is available:
+
+```powershell
+Get-WinEvent -FilterHashtable @{
+    LogName = 'Microsoft-Windows-Sysmon/Operational'
+    Id = 1
+} -MaxEvents 10 |
+Select-Object TimeCreated, Id, Message |
+Format-List
+```
+
+Sysmon Event ID 1 records process creation.
+
+Look for:
+
+- Image
+- CommandLine
+- ParentImage
+- User
+- ProcessGuid
+
+If the Sysmon channel is unavailable, use the Security log where possible. Do not assume Sysmon is working until you verify it.
+
+### Step 3: Generate a Safe Test Event
+
+Run a harmless encoded PowerShell command:
+
+```powershell
+$encoded = [Convert]::ToBase64String(
+    [Text.Encoding]::Unicode.GetBytes('Write-Output "Sigma Day 53 Test"')
+)
+
+powershell.exe -NoProfile -EncodedCommand $encoded
+```
+
+This executes a harmless message-printing command.
+
+Now search the available process-creation logs for the command line.
+
+**Note:** The event must contain the command-line field for this rule to match. This lab demonstrates how to generate test telemetry; it does not automatically execute or evaluate the Sigma rule against your event logs.
+
+## 🧠 11. Detection Engineering: Reduce False Positives
+
+A detection rule may generate alerts for legitimate activity.
+
+For example, encoded PowerShell commands may be used by:
+
+- System administrators
+- Software deployment tools
+- Automation scripts
+- Legitimate management applications
+
+A SOC analyst should investigate:
+
+1. Which user executed the process?
+2. What was the parent process?
+3. What command was executed?
+4. Was the activity expected?
+5. Was the executable located in a trusted directory?
+6. Were there suspicious network connections afterward?
+
+### Detection improvement ideas
+
+- Add parent-process context.
+- Review command-line patterns.
+- Compare activity against normal administrative behavior.
+- Exclude only well-understood benign activity.
+- Test the rule against both suspicious and legitimate examples.
+
+Avoid broad exclusions that could hide real attacks.
+
+## 📋 12. Record Your Lab Findings
+
+Fill this table using your actual observations.
+
+| Investigation item                 | Actual result                    |
+| ---------------------------------- | -------------------------------- |
+| Python installed                   | Yes / No                         |
+| Sigma CLI installed                | Yes / No                         |
+| Sigma rule created                 | Yes / No                         |
+| Rule validation                    | Passed / Failed / Not tested     |
+| Backend conversion                 | Successful / Failed / Not tested |
+| Security Event 4688 available      | Yes / No                         |
+| Sysmon Event ID 1 available        | Yes / No                         |
+| Command-line information available | Yes / No                         |
+| Test event generated               | Yes / No                         |
+| Detection confirmed                | Yes / No / Not tested            |
+
+Do not claim detection success merely because a rule file was created or validated.
+
+## 📸 13. GitHub Evidence
+
+Recommended folder structure:
+
+```text
+180-days-cybersecurity-challenge/
+└── Day-53/
+    ├── README.md
+    ├── rules/
+    │   └── day53_process_creation.yml
+    └── screenshots/
+        ├── sigma-rule.png
+        ├── sigma-validation.png
+        ├── sigma-conversion.png
+        └── windows-process-event.png
+```
+
+Capture genuine screenshots of:
+
+- Your Sigma YAML rule
+- Sigma CLI installation and validation
+- Query conversion, if successful
+- Windows process-creation event
+- Your actual investigation notes
+
+Redact usernames, machine names, and sensitive information before uploading.
+
+## 💼 14. SOC Interview Questions
+
+**Q1. What is Sigma?**
+
+Sigma is an open and generic rule format used to describe security detections in log data.
+
+**Q2. Why is Sigma platform-independent?**
+
+It provides a common rule format that can be converted into queries for supported SIEM platforms.
+
+**Q3. What is detection engineering?**
+
+It is the process of creating, testing, deploying, and improving security detection logic.
+
+**Q4. What is a false positive?**
+
+A false positive occurs when a detection identifies legitimate activity as suspicious.
+
+**Q5. What is the purpose of the Sigma `logsource` field?**
+
+It specifies the type of logs and platform the rule is designed to analyze.
+
+**Q6. What is the purpose of the `condition` field?**
+
+It defines the conditions that must be satisfied for a rule to match.
+
+**Q7. Does Sigma itself collect Windows logs?**
+
+No. Sigma describes detection logic. A log collection system or SIEM must provide the event data.
+
+**Q8. What is MITRE ATT&CK?**
+
+It is a knowledge base that describes adversary tactics and techniques based on observed attacker behavior.
+
+## ✅ 15. Completion Checklist
+
+- [ ] Understood Sigma and detection engineering.
+- [ ] Learned the basic Sigma YAML structure.
+- [ ] Created the Day 53 project directory.
+- [ ] Wrote a PowerShell encoded-command detection rule.
+- [ ] Checked Windows process-creation logs.
+- [ ] Installed Sigma CLI, if possible.
+- [ ] Validated the Sigma rule, if possible.
+- [ ] Understood MITRE ATT&CK mapping.
+- [ ] Explored backend query conversion.
+- [ ] Generated a harmless PowerShell test event.
+- [ ] Recorded actual lab findings.
+- [ ] Saved genuine screenshots and the YAML rule to GitHub.
+
+## 🚀 Key Takeaway
+
+Today I learned how Sigma rules describe reusable security detections using YAML. I created a PowerShell encoded-command detection rule and explored how detection logic can be validated, converted, and tested against Windows process-creation logs.
+
+**Next: Day 54 — Writing Sigma Rules for Suspicious Windows Process Activity.**
